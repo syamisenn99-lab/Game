@@ -1,9 +1,10 @@
 extends Node
-## 画面全体の進行役。工場（FactorySim）と戦闘（BattleSim）を同じ時計で進め、絵と操作画面をつなぐ。
+## 画面全体の進行役。計算（WarSim）を進め、絵と操作画面をつなぐ。
 
 const MAX_STEPS_PER_FRAME := 16  ## 重いときに計算が雪だるま式に増えるのを防ぐ
 
-var sim: BattleSim
+var war: WarSim
+var sim: BattleSim  ## war の中の戦闘部分
 var factory := FactorySim.new()
 var paused := true
 var started := false  ## 「戦闘開始」を押したか
@@ -18,7 +19,6 @@ var _pending := 0.0
 
 func _ready() -> void:
 	factory.load_layout(Balance.STARTER)
-	factory.robot_built.connect(func(id: String, _cell: Vector2i) -> void: sim.deploy(id))
 	factory_view.setup(factory)
 	factory_view.hint_changed.connect(hud.show_hint)
 	factory_view.dir_changed.connect(hud.show_dir)
@@ -35,21 +35,22 @@ func _ready() -> void:
 
 ## 新しい戦闘を用意し、「戦闘開始」が押されるまで待つ。工場の配置はそのまま残る。
 func prepare_battle() -> void:
-	if sim != null:
-		sim.dispose()
-	sim = BattleSim.new()
-	factory.clear_items()
-	factory_view.clear_effects()
+	if war != null:
+		war.dispose()
+	war = WarSim.new(factory)
+	sim = war.battle
+	war.columns_changed.connect(factory_view.on_columns_changed)
+	factory_view.reset_land()
 	paused = true
 	started = false
 	_pending = 0.0
-	battlefield.setup(sim)
+	battlefield.setup(war)
 	hud.setup(sim)
 	_show_speed()
 
 
 func _exit_tree() -> void:
-	sim.dispose()
+	war.dispose()
 	GameFont.release()
 	FactoryArt.release()
 
@@ -61,8 +62,7 @@ func _process(delta: float) -> void:
 		var steps := 0
 		while _pending >= BattleSim.STEP and not sim.is_over:
 			_pending -= BattleSim.STEP
-			factory.step(BattleSim.STEP, sim.has_room())
-			sim.step()
+			war.step()
 			steps += 1
 			if steps >= MAX_STEPS_PER_FRAME:
 				_pending = 0.0

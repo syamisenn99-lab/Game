@@ -7,6 +7,7 @@ var side: int  ## 0 = 自軍, 1 = 魔王軍
 var dir: float  ## 進む向き（自軍は +1、魔王軍は -1）
 var pos: Vector2
 var prev_pos: Vector2  ## 1つ前の計算時の位置（表示をなめらかにするため）
+var came_from: Vector2  ## 組み立てられた場所（表示用）
 var hp: float
 var max_hp: float
 var damage: float

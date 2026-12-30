@@ -3,7 +3,7 @@ extends Node2D
 ## 工場と砦の見た目。assets/units/ に factory.png / fort.png があればその絵を使う。
 ## 原点は建物の足元の中央。
 
-const SIZE := 0.62  ## 建物の表示倍率
+const SIZE := 0.53  ## 建物の表示倍率
 const FACTORY_WINDOW := Color("ffd76a")
 
 var is_fort := false

@@ -43,6 +43,7 @@ var victory := false
 var built := {}  ## 種類ごとの、作ったロボの数
 var killed := {}  ## 種類ごとの、倒した敵の数
 var lost := 0
+var land_taken := 0.0  ## 奪った土地の割合（0 = はじめのまま、1 = 砦の目前まで）
 
 var _bins: Array = [[], []]
 var _cells: Array = []
@@ -90,11 +91,12 @@ func step() -> void:
 	_check_end()
 
 
-func spawn(id: String, side: int, at := Vector2.INF) -> BattleUnit:
+func spawn(id: String, side: int, at := Vector2.INF, from := Vector2.INF) -> BattleUnit:
 	if at == Vector2.INF:
 		var x := Balance.FACTORY_X + 12.0 if side == ROBOT else Balance.FORT_X - 12.0
 		at = Vector2(x, _rng.randf_range(Balance.FIELD_TOP + 15.0, Balance.FIELD_BOTTOM - 15.0))
 	var u := BattleUnit.new(id, side, at)
+	u.came_from = at if from == Vector2.INF else from
 	units[side].append(u)
 	unit_spawned.emit(u)
 	return u
@@ -115,9 +117,9 @@ func count(side: int, id: String) -> int:
 	return n
 
 
-## 前線の位置（横）。両軍の先頭集団のまん中。
-func front_x() -> float:
-	return (_lead(ROBOT) + _lead(ENEMY)) * 0.5
+## 自軍が押さえている位置（横）。自軍の先頭まで。ただし敵の先頭より先へは行かない。
+func held_x() -> float:
+	return minf(_lead(ROBOT), _lead(ENEMY))
 
 
 ## 先頭から4番目の位置を、その軍の先頭とみなす（1体だけの突出に振り回されない）
@@ -134,10 +136,13 @@ func _lead(side: int) -> float:
 	return xs[mini(3, xs.size() - 1)]
 
 
-## 工場で完成したロボを戦場へ出す
-func deploy(id: String) -> void:
+## 工場で完成したロボを、組み立てた場所（from）のそばの道へ出す
+func deploy(id: String, from: Vector2) -> void:
 	built[id] += 1
-	spawn(id, ROBOT)
+	var middle := (Balance.FIELD_TOP + Balance.FIELD_BOTTOM) * 0.5
+	var y := _rng.randf_range(Balance.FIELD_TOP, middle) if from.y < middle else _rng.randf_range(middle, Balance.FIELD_BOTTOM)
+	var x := clampf(from.x, Balance.FACTORY_X + 12.0, Balance.FORT_X - 12.0)
+	spawn(id, ROBOT, Vector2(x, y), from)
 
 
 func has_room() -> bool:
@@ -153,7 +158,7 @@ func _spawn_waves() -> void:
 	for w in Balance.WAVES:
 		if time >= w["from"]:
 			wave = w
-	var growth := 1.0 + Balance.WAVE_GROWTH_PER_MINUTE * time / 60.0
+	var growth := 1.0 + Balance.WAVE_GROWTH_PER_MINUTE * time / 60.0 + Balance.WAVE_GROWTH_BY_LAND * land_taken
 	for id in Balance.ENEMY_IDS:
 		# 端数は次の回へ持ち越す
 		_wave_carry[id] += float(wave[id]) * growth

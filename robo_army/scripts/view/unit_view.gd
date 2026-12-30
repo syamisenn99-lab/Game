@@ -7,11 +7,13 @@ var _art: Node2D
 var _lunge := 0.0
 var _flash := 0.0
 var _walk := randf() * TAU
+var _entry := 0.0  ## 1 = 組立機の中、0 = 道に出た
 
 
 func setup(u: BattleUnit) -> void:
 	unit = u
-	position = u.pos
+	_entry = 1.0 if u.came_from != u.pos else 0.0
+	position = u.came_from
 	_art = UnitArt.create(u.id, u.radius, u.dir)
 	add_child(_art)
 
@@ -26,6 +28,8 @@ func hit() -> void:
 
 func refresh(step_part: float, delta: float) -> void:
 	var next := unit.prev_pos.lerp(unit.pos, step_part)
+	_entry = maxf(_entry - delta * 1.4, 0.0)
+	next = next.lerp(unit.came_from, _entry * _entry)
 	_walk += absf(next.x - position.x) * 0.35
 	position = next
 	_lunge = maxf(_lunge - delta * 6.0, 0.0)

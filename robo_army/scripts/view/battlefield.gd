@@ -4,19 +4,22 @@ extends Node2D
 
 signal ending_finished
 
-const GROUND_TOP := 150.0
-const GROUND_BOTTOM := 430.0
+const MAP_BOTTOM := Balance.MAP_TOP + Balance.GRID_SIZE.y * Balance.CELL
+const GROUND_TOP := Balance.MAP_TOP + Balance.ROAD_TOP * Balance.CELL
+const GROUND_BOTTOM := Balance.MAP_TOP + Balance.ROAD_BOTTOM * Balance.CELL
 const ROBOT_GROUND := Color("28465f")
 const ENEMY_GROUND := Color("4d2636")
 const ENDING_TIME := 2.6  ## 決着してから結果画面が出るまでの秒数
 
+var war: WarSim
 var sim: BattleSim
 var _views := {}  ## BattleUnit -> UnitView
-var _front := 800.0
+var _front := WarSim.HOME_X
 var _ending := 0.0
 var _next_boom := 0.0
 
 var _ground := Node2D.new()
+var _front_layer := Node2D.new()
 var _unit_layer := Node2D.new()
 var _bar_layer := Node2D.new()
 var _effects := BattleEffects.new()
@@ -25,21 +28,23 @@ var _bases: Array[BaseView] = [BaseView.new(), BaseView.new()]
 
 func _ready() -> void:
 	_unit_layer.y_sort_enabled = true
-	for n: Node in [_ground, _bases[0], _bases[1], _unit_layer, _bar_layer, _effects]:
+	for n: Node in [_ground, _front_layer, _bases[0], _bases[1], _unit_layer, _bar_layer, _effects]:
 		add_child(n)
-	_bases[0].setup(false, Vector2(Balance.FACTORY_X - 34.0, 424.0))
-	_bases[1].setup(true, Vector2(Balance.FORT_X + 36.0, 424.0))
+	_bases[0].setup(false, Vector2(Balance.FACTORY_X - 30.0, GROUND_BOTTOM - 6.0))
+	_bases[1].setup(true, Vector2(Balance.FORT_X + 32.0, GROUND_BOTTOM - 6.0))
 	_ground.draw.connect(_draw_ground)
+	_front_layer.draw.connect(_draw_front)
 	_bar_layer.draw.connect(_draw_bars)
 
 
-func setup(new_sim: BattleSim) -> void:
-	sim = new_sim
+func setup(new_war: WarSim) -> void:
+	war = new_war
+	sim = war.battle
 	for v: UnitView in _views.values():
 		v.queue_free()
 	_views.clear()
 	_effects.clear()
-	_front = 800.0
+	_front = war.line
 	_ending = 0.0
 	_next_boom = 0.0
 	for b in _bases:
@@ -58,12 +63,13 @@ func refresh(step_part: float, delta: float) -> void:
 	if sim.is_over:
 		_play_ending(delta)
 	else:
-		_front = lerpf(_front, sim.front_x(), 1.0 - exp(-delta * 1.5))
+		_front = war.line
 	var full := [Balance.FACTORY_HP, Balance.FORT_HP]
 	for i in 2:
 		_bases[i].refresh(delta, 1.0 - sim.base_hp[i] / full[i])
 	_effects.refresh(delta, [] if sim.is_over else sim.shots, step_part)
 	_ground.queue_redraw()
+	_front_layer.queue_redraw()
 	_bar_layer.queue_redraw()
 
 
@@ -116,7 +122,7 @@ func _play_ending(delta: float) -> void:
 		_next_boom = 0.11
 		_effects.explosion(base.position + Vector2(randf_range(-40, 40), randf_range(-230, -15) * (1.0 - base.collapse * 0.7)))
 		_burst_losers(loser)
-	var edge := Balance.FORT_X if sim.victory else Balance.FACTORY_X
+	var edge := 1600.0 if sim.victory else 0.0
 	_front = lerpf(_front, edge, 1.0 - exp(-delta * 3.0))
 	if _ending >= ENDING_TIME:
 		ending_finished.emit()
@@ -132,23 +138,23 @@ func _burst_losers(side: int) -> void:
 
 func _draw_ground() -> void:
 	var h := GROUND_BOTTOM - GROUND_TOP
-	_ground.draw_rect(Rect2(0, 72, 1600, GROUND_TOP - 72), Color("1a2033"))
-	# 遠くの山
-	for i in 9:
-		var x := i * 200.0 - 60.0
-		var top := 100.0 + (i * 53 % 30)
-		_ground.draw_colored_polygon(PackedVector2Array([Vector2(x, GROUND_TOP), Vector2(x + 130, top), Vector2(x + 270, GROUND_TOP)]), Color("232b42"))
-	# 自軍の陣地は青、魔王軍の陣地は赤。境目が前線。
+	# 自軍の道は青、魔王軍の道は赤。境目が前線。
 	_ground.draw_rect(Rect2(0, GROUND_TOP, _front, h), ROBOT_GROUND)
 	_ground.draw_rect(Rect2(_front, GROUND_TOP, 1600 - _front, h), ENEMY_GROUND)
-	for i in 4:
-		var y := GROUND_TOP + 40.0 + i * 65.0
+	for i in 3:
+		var y := GROUND_TOP + 55.0 + i * 65.0
 		_ground.draw_line(Vector2(0, y), Vector2(1600, y), Color(1, 1, 1, 0.035), 2.0)
-	_ground.draw_rect(Rect2(_front - 14, GROUND_TOP, 28, h), Color(1, 0.95, 0.7, 0.08))
-	_ground.draw_line(Vector2(_front, GROUND_TOP), Vector2(_front, GROUND_BOTTOM), Color(1, 0.95, 0.7, 0.55), 3.0)
-	var tag := Rect2(_front - 34, GROUND_TOP - 30, 68, 28)
-	_ground.draw_rect(tag, Color("fff2b3"))
-	_ground.draw_string(GameFont.get_font(), Vector2(_front - 22, GROUND_TOP - 8), "前線", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("3a2c10"))
+	for y in [GROUND_TOP, GROUND_BOTTOM]:
+		_ground.draw_line(Vector2(0, y), Vector2(1600, y), Color("0d1220"), 4.0)
+
+
+## 前線は、道と上下の工場をまとめて貫く
+func _draw_front() -> void:
+	var h := MAP_BOTTOM - Balance.MAP_TOP
+	_front_layer.draw_rect(Rect2(_front - 14, Balance.MAP_TOP, 28, h), Color(1, 0.95, 0.7, 0.1))
+	_front_layer.draw_line(Vector2(_front, Balance.MAP_TOP), Vector2(_front, MAP_BOTTOM), Color(1, 0.95, 0.7, 0.75), 3.0)
+	_front_layer.draw_rect(Rect2(_front - 32, Balance.MAP_TOP, 64, 26), Color("fff2b3"))
+	_front_layer.draw_string(GameFont.get_font(), Vector2(_front - 20, Balance.MAP_TOP + 20), "前線", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color("3a2c10"))
 
 
 ## 傷ついた者だけ、頭の上に体力を出す

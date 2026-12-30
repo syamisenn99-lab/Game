@@ -5,8 +5,9 @@ extends Node2D
 signal hint_changed(text: String)
 signal dir_changed(dir: int)
 
-const CELL := 40.0
-const ORIGIN := Vector2(12, 442)
+const CELL := Balance.CELL
+const ORIGIN := Vector2(0, Balance.MAP_TOP)
+const FLASH_TIME := 0.9
 const ERASE := "erase"
 const GOOD := Color("7dff9a")
 const WAIT := Color("ffd23e")
@@ -26,7 +27,7 @@ var _last := Vector2i.ZERO
 var _turn_on_release := false
 var _clock := 0.0
 var _step_part := 0.0
-var _launches: Array[Dictionary] = []  ## 完成したロボが飛び出す演出
+var _flashes := {}  ## 占領・失陥した列 -> 光る演出の情報
 var _hint := ""
 
 var _floor := Node2D.new()
@@ -44,12 +45,20 @@ func _ready() -> void:
 func setup(new_factory: FactorySim) -> void:
 	factory = new_factory
 	factory.layout_changed.connect(_floor.queue_redraw)
-	factory.robot_built.connect(_on_robot_built)
 	_floor.queue_redraw()
 
 
-func clear_effects() -> void:
-	_launches.clear()
+## 新しい戦闘のはじめに、土地の表示を最初へ戻す
+func reset_land() -> void:
+	_flashes.clear()
+	_floor.queue_redraw()
+
+
+## 土地が広がったら明るく、失ったら赤く、その列を光らせる
+func on_columns_changed(from: int, to: int) -> void:
+	for x in range(mini(from, to), maxi(from, to)):
+		_flashes[x] = {"age": 0.0, "won": to > from}
+	_floor.queue_redraw()
 
 
 func select_tool(id: String) -> void:
@@ -74,9 +83,10 @@ func rotate_tool() -> void:
 func refresh(step_part: float, delta: float) -> void:
 	_clock += delta
 	_step_part = step_part if delta > 0.0 else 0.0
-	for l in _launches:
-		l["age"] += delta
-	_launches = _launches.filter(func(l: Dictionary) -> bool: return l["age"] < 0.6)
+	for x in _flashes.keys():
+		_flashes[x]["age"] += delta
+		if _flashes[x]["age"] >= FLASH_TIME:
+			_flashes.erase(x)
 	_update_hint()
 	_live.queue_redraw()
 
@@ -97,7 +107,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.button_index == MOUSE_BUTTON_LEFT or event.button_index == MOUSE_BUTTON_RIGHT:
 			if not event.pressed:
 				_release()
-			elif factory.inside(cell):
+			elif factory.inside(cell) and not factory.is_road(cell):
 				_press(cell, event.button_index == MOUSE_BUTTON_RIGHT)
 	elif event is InputEventMouseMotion and _dragging:
 		if event.button_mask == 0:
@@ -137,7 +147,7 @@ func _drag_to(cell: Vector2i) -> void:
 		var gap := cell - _last
 		var move := Vector2i(signi(gap.x), 0) if absi(gap.x) >= absi(gap.y) else Vector2i(0, signi(gap.y))
 		var next := _last + move
-		if not factory.inside(next):
+		if not factory.inside(next) or factory.is_road(next):
 			return
 		_turn_on_release = false
 		if _erasing:
@@ -164,6 +174,11 @@ func _draw_belt(from: Vector2i, to: Vector2i, dir: int) -> void:
 
 func _update_hint() -> void:
 	var text := _describe(factory.at(_hover))
+	if factory.inside(_hover):
+		if factory.is_road(_hover):
+			text = "ここは戦場の道。設備は置けない"
+		elif not factory.is_owned(_hover):
+			text = "まだ魔王軍の土地。前線を押し上げると使える" if factory.at(_hover) == null else "敵地にあるので止まっている。取り返すと、また動き出す"
 	if text != _hint:
 		_hint = text
 		hint_changed.emit(text)
@@ -210,13 +225,21 @@ func _center(cell: Vector2i) -> Vector2:
 	return (Vector2(cell) + Vector2(0.5, 0.5)) * CELL
 
 
-func _on_robot_built(id: String, cell: Vector2i) -> void:
-	_launches.append({"id": id, "cell": cell, "age": 0.0})
+## 列 from から to の手前までの、道をのぞいた上下の土地
+func _land_rects(from: int, to: int) -> Array[Rect2]:
+	var w := (to - from) * CELL
+	return [
+		Rect2(from * CELL, 0, w, Balance.ROAD_TOP * CELL),
+		Rect2(from * CELL, Balance.ROAD_BOTTOM * CELL, w, (Balance.GRID_SIZE.y - Balance.ROAD_BOTTOM) * CELL),
+	]
 
 
 func _draw_floor() -> void:
-	var size := Vector2(Balance.GRID_SIZE) * CELL
-	_floor.draw_rect(Rect2(Vector2.ZERO, size), Color("1b2233"))
+	var own := factory.owned_columns
+	for rect in _land_rects(0, own):
+		_floor.draw_rect(rect, Color("1d2940"))
+	for rect in _land_rects(own, Balance.GRID_SIZE.x):
+		_floor.draw_rect(rect, Color("2a1822"))
 	for x in Balance.GRID_SIZE.x:
 		for y in Balance.GRID_SIZE.y:
 			var ore := factory.ore_at(Vector2i(x, y))
@@ -227,17 +250,27 @@ func _draw_floor() -> void:
 			for i in 3:
 				var spot := Vector2(0.25 + 0.25 * i, 0.3 + 0.4 * ((x + y + i) % 2))
 				_floor.draw_circle((Vector2(x, y) + spot) * CELL, 4.0, Color(c, 0.65))
-	for x in Balance.GRID_SIZE.x + 1:
-		_floor.draw_line(Vector2(x * CELL, 0), Vector2(x * CELL, size.y), Color(1, 1, 1, 0.05))
+	for x in own + 1:
+		for rect in _land_rects(x, x + 1):
+			_floor.draw_line(rect.position, rect.position + Vector2(0, rect.size.y), Color(1, 1, 1, 0.06))
 	for y in Balance.GRID_SIZE.y + 1:
-		_floor.draw_line(Vector2(0, y * CELL), Vector2(size.x, y * CELL), Color(1, 1, 1, 0.05))
+		if y <= Balance.ROAD_TOP or y >= Balance.ROAD_BOTTOM:
+			_floor.draw_line(Vector2(0, y * CELL), Vector2(own * CELL, y * CELL), Color(1, 1, 1, 0.06))
 	for b: Building in factory.buildings.values():
 		if b.kind == Building.CONVEYOR:
 			FactoryArt.draw_building(_floor, b.kind, b.dir, b.ore, _center(b.cell), CELL)
 
 
 func _draw_live() -> void:
-	var all: Array = factory.buildings.values()
+	var all: Array = []
+	for b: Building in factory.buildings.values():
+		if factory.is_owned(b.cell):
+			all.append(b)
+		elif b.kind != Building.CONVEYOR:
+			_draw_machine(b)
+	# 敵地の設備は止まっているので、暗く沈める
+	for rect in _land_rects(factory.owned_columns, Balance.GRID_SIZE.x):
+		_live.draw_rect(rect, Color(0.12, 0.03, 0.07, 0.55))
 	for b: Building in all:
 		if b.kind == Building.CONVEYOR:
 			_draw_flow(b)
@@ -250,12 +283,11 @@ func _draw_live() -> void:
 	for b: Building in all:
 		_draw_badge(b)
 	_draw_hover()
-	for l in _launches:
-		var k: float = l["age"] / 0.6
-		var at := _center(l["cell"]) + Vector2(0, -60.0 * k)
-		var c: Color = UnitArt.COLORS[l["id"]]
-		_live.draw_circle(at, 11.0 * (1.0 - k * 0.5), Color(1, 1, 1, 1.0 - k))
-		_live.draw_circle(at, 8.0 * (1.0 - k * 0.5), Color(c, 1.0 - k))
+	for x in _flashes:
+		var k: float = 1.0 - _flashes[x]["age"] / FLASH_TIME
+		var c := Color(0.75, 0.95, 1.0, 0.45 * k) if _flashes[x]["won"] else Color(1.0, 0.2, 0.2, 0.4 * k)
+		for rect in _land_rects(x, x + 1):
+			_live.draw_rect(rect, c)
 
 
 ## コンベアの流れる向きを示す矢印
@@ -343,7 +375,7 @@ func _next_is_jammed_belt(b: Building) -> bool:
 
 
 func _draw_hover() -> void:
-	if not factory.inside(_hover):
+	if not factory.inside(_hover) or factory.is_road(_hover):
 		return
 	var rect := Rect2(Vector2(_hover) * CELL, Vector2(CELL, CELL))
 	var b := factory.at(_hover)

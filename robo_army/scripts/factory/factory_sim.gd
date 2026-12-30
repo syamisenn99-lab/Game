@@ -7,6 +7,7 @@ signal layout_changed
 
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
+var owned_columns := Balance.HOME_COLUMNS  ## 左から何列目までが自分の土地か
 var buildings := {}  ## Vector2i -> Building
 var _ores := {}  ## Vector2i -> 資源の種類
 var _order: Array = []  ## 計算する順番
@@ -35,17 +36,23 @@ func at(cell: Vector2i) -> Building:
 	return buildings.get(cell)
 
 
+func is_road(cell: Vector2i) -> bool:
+	return cell.y >= Balance.ROAD_TOP and cell.y < Balance.ROAD_BOTTOM
+
+
+func is_owned(cell: Vector2i) -> bool:
+	return cell.x < owned_columns
+
+
 func can_place(kind: String, cell: Vector2i) -> bool:
-	return inside(cell) and (kind != Building.MINER or ore_at(cell) != "")
+	return inside(cell) and not is_road(cell) and is_owned(cell) and (kind != Building.MINER or ore_at(cell) != "")
 
 
 ## 設備を置く。すでに別の設備があれば置きかえる。
 func place(kind: String, cell: Vector2i, dir: int) -> bool:
 	if not can_place(kind, cell):
 		return false
-	var b := Building.new(kind, cell, dir)
-	b.ore = ore_at(cell)
-	buildings[cell] = b
+	_put(kind, cell, dir)
 	_changed()
 	return true
 
@@ -62,10 +69,17 @@ func turn(cell: Vector2i, dir: int) -> void:
 		layout_changed.emit()
 
 
+func _put(kind: String, cell: Vector2i, dir: int) -> void:
+	var b := Building.new(kind, cell, dir)
+	b.ore = ore_at(cell)
+	buildings[cell] = b
+
+
+## 決まった配置を読みこむ。敵地の分も置き、占領したときに動き出す。
 func load_layout(layout: Array) -> void:
 	buildings.clear()
 	for row in layout:
-		place(row[0], Vector2i(row[1], row[2]), row[3])
+		_put(row[0], Vector2i(row[1], row[2]), row[3])
 	_changed()
 
 
@@ -105,6 +119,8 @@ func step(delta: float, has_room: bool) -> void:
 	var n := _order.size()
 	for i in n:
 		var b: Building = _order[i] if _flip else _order[n - 1 - i]
+		if not is_owned(b.cell):
+			continue  # 敵地にある設備は止まる
 		if b.kind == Building.CONVEYOR:
 			_step_conveyor(b, delta)
 		elif b.kind == Building.MINER:
@@ -192,7 +208,7 @@ func _send_out(b: Building, delta: float) -> void:
 ## b の正面にある設備へ物を渡す。受け取ってもらえなければ false。
 func _give(b: Building, item: String) -> bool:
 	var next: Building = buildings.get(b.cell + DIRS[b.dir])
-	if next == null or next.kind == Building.MINER:
+	if next == null or next.kind == Building.MINER or not is_owned(next.cell):
 		return false
 	if next.can_rotate() and next.dir == (b.dir + 2) % 4:
 		return false  # 向かい合わせには渡せない

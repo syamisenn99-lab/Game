@@ -11,7 +11,7 @@ extends RefCounted
 
 # ---------- 拠点 ----------
 const FACTORY_HP := 3000.0       ## 自軍工場の耐久
-const FORT_HP := 15000.0          ## 魔王軍の砦の耐久
+const FORT_HP := 9000.0          ## 魔王軍の砦の耐久
 
 # ---------- 戦場の人数 ----------
 const MAX_ROBOTS := 120          ## 戦場に同時に出せるロボの上限（超えると組立機が待機する）
@@ -82,11 +82,14 @@ const WAVES: Array[Dictionary] = [
 ## 長引くほど敵が増える割合。0.05 なら、開始から1分ごとに敵の数が5%ずつ増える。
 const WAVE_GROWTH_PER_MINUTE := 0.05
 
+## 土地を奪うほど魔王軍が本気を出す割合。0.8 なら、砦の目前まで奪うと敵の数が80%増える。
+const WAVE_GROWTH_BY_LAND := 0.8
+
 # ---------- 戦場の広さと動き ----------
 const FACTORY_X := 90.0         ## 工場の壁の位置（横）
 const FORT_X := 1510.0           ## 砦の壁の位置（横）
-const FIELD_TOP := 178.0         ## ロボや敵が動ける範囲の上端
-const FIELD_BOTTOM := 405.0      ## ロボや敵が動ける範囲の下端
+const FIELD_TOP := 290.0         ## ロボや敵が動ける範囲の上端
+const FIELD_BOTTOM := 494.0      ## ロボや敵が動ける範囲の下端
 const SIGHT := 170.0             ## 相手に気づいて向かっていく距離（射程が長い者は射程まで見える）
 const RETARGET_TIME := 0.35      ## ねらう相手を選び直す間隔（秒）
 
@@ -124,19 +127,39 @@ const RECIPES := {
 	"artillery": {"needs": {"plate": 1, "core": 2}, "time": 1.2},
 }
 
-# ---------- 工場の土地 ----------
-const GRID_SIZE := Vector2i(28, 11)  ## 工場の広さ（横のマス数, 縦のマス数）
+# ---------- 地図 ----------
+## 地図は1枚で、まんなかの道でロボと敵が戦い、道の上下が工場の土地になる。
+const CELL := 40.0                   ## 1マスの大きさ
+const MAP_TOP := 72.0                ## 地図の上端（画面の縦位置）
+const GRID_SIZE := Vector2i(40, 16)  ## 地図の広さ（横のマス数, 縦のマス数）
+const ROAD_TOP := 5                  ## 道が始まる段（この段から設備を置けない）
+const ROAD_BOTTOM := 11              ## 道が終わる段（この段からまた置ける）
+
+# ---------- 土地の取り合い ----------
+const HOME_COLUMNS := 14             ## はじめから自分の土地で、攻めこまれても止まらない列の数
+const CAPTURE_SPEED := 45.0          ## 占領した土地が広がる速さ（1秒に進む距離）
+const LOSE_SPEED := 45.0             ## 押し返されたとき土地を失う速さ（1秒に進む距離）
+
 ## 資源が埋まっている場所。Rect2i(左のマス, 上のマス, 横の数, 縦の数)
 const ORES: Array[Dictionary] = [
-	{"item": "iron", "area": Rect2i(1, 1, 4, 3)},
-	{"item": "iron", "area": Rect2i(1, 7, 4, 3)},
-	{"item": "magic", "area": Rect2i(12, 4, 4, 3)},
+	# はじめの土地
+	{"item": "iron", "area": Rect2i(2, 1, 3, 3)},
+	{"item": "magic", "area": Rect2i(9, 1, 3, 3)},
+	{"item": "iron", "area": Rect2i(2, 12, 3, 3)},
+	# 中央の土地
+	{"item": "iron", "area": Rect2i(17, 1, 4, 3)},
+	{"item": "iron", "area": Rect2i(15, 12, 3, 3)},
+	{"item": "magic", "area": Rect2i(22, 12, 3, 3)},
+	# 砦の手前の土地
+	{"item": "iron", "area": Rect2i(26, 1, 3, 3)},
+	{"item": "magic", "area": Rect2i(33, 1, 3, 3)},
+	{"item": "iron", "area": Rect2i(29, 12, 4, 3)},
 ]
 ## はじめから置いてある、お手本の歩兵ロボ工場。[設備, 横, 縦, 向き]
 ## 向きは 0=右 1=下 2=左 3=上
 const STARTER: Array[Array] = [
-	["miner", 1, 1, 3], ["miner", 2, 1, 3], ["miner", 3, 1, 3], ["miner", 4, 1, 3],
-	["conveyor", 1, 0, 0], ["conveyor", 2, 0, 0], ["conveyor", 3, 0, 0], ["conveyor", 4, 0, 0],
-	["conveyor", 5, 0, 0], ["conveyor", 6, 0, 0], ["conveyor", 7, 0, 0],
-	["infantry", 8, 0, 0],
+	["miner", 2, 1, 3], ["miner", 3, 1, 3], ["miner", 4, 1, 3],
+	["conveyor", 2, 0, 0], ["conveyor", 3, 0, 0], ["conveyor", 4, 0, 0],
+	["conveyor", 5, 0, 0], ["conveyor", 6, 0, 0],
+	["infantry", 7, 0, 0],
 ]

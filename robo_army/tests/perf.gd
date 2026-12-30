@@ -15,21 +15,24 @@ func _run() -> void:
 	await process_frame
 	var sim: BattleSim = screen.sim
 	for i in 100:
-		var y := 185.0 + (i / 10) * 21.0
+		var y := 295.0 + (i / 10) * 20.0
 		var robot := sim.spawn(Balance.ROBOT_IDS[i % 3], 0, Vector2(700 - i % 10 * 20, y))
 		var enemy := sim.spawn(Balance.ENEMY_IDS[i % 3], 1, Vector2(800 + i % 10 * 20, y))
 		robot.hp = 1e9
 		enemy.hp = 1e9
-	screen.factory.load_layout(preload("res://tests/layouts.gd").get_all()["歩兵1盾2砲撃"])
+	screen.factory.load_layout(preload("res://tests/layouts.gd").get_all()["家と中央と奥"])
 	# 「満杯」を付けると、空き地もコンベアで埋めつくす
-	for x in range(17, 28) if "満杯" in OS.get_cmdline_user_args() else []:
-		for y in 11:
-			screen.factory.place("conveyor", Vector2i(x, y), 0)
+	for x in range(13, 40) if "満杯" in OS.get_cmdline_user_args() else []:
+		for y in [0, 1, 2, 3, 4, 11, 12, 13, 14, 15]:
+			screen.factory._put("conveyor", Vector2i(x, y), 0)
 			for i in 3:
 				var c := Building.Cargo.new()
 				c.item = "iron"
 				c.progress = 0.9 - i * 0.35
 				screen.factory.at(Vector2i(x, y)).cargo.append(c)
+	screen.factory._changed()
+	screen.war.line = 1500.0
+	screen.factory.owned_columns = 37
 	screen._on_pause_pressed()
 	screen._on_speed_pressed(speed)
 	# 1コマごとに、実際にかかった時間を記録する

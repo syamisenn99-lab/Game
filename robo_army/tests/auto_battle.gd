@@ -16,20 +16,19 @@ func _init() -> void:
 		for s in 3:
 			var factory := FactorySim.new()
 			factory.load_layout(all[arg])
-			var sim := BattleSim.new(1000 + s)
-			factory.robot_built.connect(func(id: String, _cell: Vector2i) -> void: sim.deploy(id))
+			var war := WarSim.new(factory, 1000 + s)
+			var sim := war.battle
 			var fronts := PackedStringArray()
 			var next := 30.0
 			var peak := 0
 			while not sim.is_over and sim.time < LIMIT:
-				factory.step(BattleSim.STEP, sim.has_room())
-				sim.step()
+				war.step()
 				peak = maxi(peak, sim.units[0].size() + sim.units[1].size())
 				if sim.time >= next:
 					next += 30.0
-					fronts.append(str(int(sim.front_x())))
+					fronts.append(str(factory.owned_columns))
 			var result := "時間切れ" if not sim.is_over else ("勝利" if sim.victory else "敗北")
-			print("#%s %s %d秒 砦%d%% 最大%d体 ロボ%s 前線 %s" % [arg, result, sim.time,
+			print("#%s %s %d秒 砦%d%% 最大%d体 ロボ%s 土地 %s" % [arg, result, sim.time,
 				sim.base_hp[1] / Balance.FORT_HP * 100, peak, sim.built.values(), " ".join(fronts)])
-			sim.dispose()
+			war.dispose()
 	quit()

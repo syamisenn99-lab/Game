@@ -5,7 +5,7 @@ set -euo pipefail
 godot=$1; template=$(realpath "$2"); mkdir -p "$3"; out=$(realpath "$3")
 cd "$(dirname "$0")/.."
 work=$(mktemp -d); trap 'rm -rf "$work" export_presets.cfg' EXIT
-sed "s#@TEMPLATE@#$template#" tools/web/export_presets.cfg > export_presets.cfg
+sed "s#@TEMPLATE@#$template#" tools/web/preset_template.cfg > export_presets.cfg
 "$godot" --headless --path . --import
 "$godot" --headless --path . --export-release Web "$work/game.html"
 cp "$work"/game*.js "$out/"

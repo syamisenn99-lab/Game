@@ -34,7 +34,6 @@ class Shot:
 	var at_base := false  ## 拠点をねらった弾か
 
 
-var production := ProductionLine.new()
 var units: Array = [[], []]  ## units[ROBOT], units[ENEMY]
 var shots: Array[Shot] = []
 var base_hp: Array[float] = [Balance.FACTORY_HP, Balance.FORT_HP]
@@ -77,7 +76,6 @@ func step() -> void:
 	if is_over:
 		return
 	time += STEP
-	_produce()
 	_spawn_waves()
 	_fill_bins()
 	for side in 2:
@@ -95,7 +93,7 @@ func step() -> void:
 func spawn(id: String, side: int, at := Vector2.INF) -> BattleUnit:
 	if at == Vector2.INF:
 		var x := Balance.FACTORY_X + 12.0 if side == ROBOT else Balance.FORT_X - 12.0
-		at = Vector2(x, _rng.randf_range(Balance.FIELD_TOP + 30.0, Balance.FIELD_BOTTOM - 30.0))
+		at = Vector2(x, _rng.randf_range(Balance.FIELD_TOP + 15.0, Balance.FIELD_BOTTOM - 15.0))
 	var u := BattleUnit.new(id, side, at)
 	units[side].append(u)
 	unit_spawned.emit(u)
@@ -136,11 +134,14 @@ func _lead(side: int) -> float:
 	return xs[mini(3, xs.size() - 1)]
 
 
-func _produce() -> void:
-	var done := production.tick(STEP, units[ROBOT].size() < Balance.MAX_ROBOTS)
-	if done != "":
-		built[done] += 1
-		spawn(done, ROBOT)
+## 工場で完成したロボを戦場へ出す
+func deploy(id: String) -> void:
+	built[id] += 1
+	spawn(id, ROBOT)
+
+
+func has_room() -> bool:
+	return units[ROBOT].size() < Balance.MAX_ROBOTS
 
 
 func _spawn_waves() -> void:

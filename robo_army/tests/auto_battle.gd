@@ -1,28 +1,35 @@
 extends SceneTree
-## 画面なしで自動対戦し、比率ごとの勝敗と時間を表示する（難易度の確認用）
-## 使い方: godot --headless --path . --script tests/auto_battle.gd -- 5,5,5 10,0,0
-## 数字は「歩兵,盾,砲撃」のつまみの位置。1つの比率につき3回戦う。
+## 画面なしで自動対戦し、工場の組み方ごとの勝敗と時間を表示する（難易度の確認用）
+## 使い方: godot --headless --path . --script tests/auto_battle.gd -- 歩兵だけ4本
+## 名前は tests/layouts.gd にある。「一覧」で名前だけを表示する。
 
-const LIMIT := 720.0
+const Layouts := preload("res://tests/layouts.gd")
+const LIMIT := 600.0
 
 
 func _init() -> void:
+	var all: Dictionary = Layouts.get_all()
 	for arg in OS.get_cmdline_user_args():
-		var r := arg.split(",")
+		if arg == "一覧":
+			print("\n".join(all.keys()))
+			continue
 		for s in 3:
+			var factory := FactorySim.new()
+			factory.load_layout(all[arg])
 			var sim := BattleSim.new(1000 + s)
-			sim.production.ratio = {"infantry": int(r[0]), "shield": int(r[1]), "artillery": int(r[2])}
-			var peak := 0
+			factory.robot_built.connect(func(id: String, _cell: Vector2i) -> void: sim.deploy(id))
 			var fronts := PackedStringArray()
 			var next := 30.0
+			var peak := 0
 			while not sim.is_over and sim.time < LIMIT:
+				factory.step(BattleSim.STEP, sim.has_room())
 				sim.step()
 				peak = maxi(peak, sim.units[0].size() + sim.units[1].size())
 				if sim.time >= next:
 					next += 30.0
 					fronts.append(str(int(sim.front_x())))
-			var res := "時間切れ" if not sim.is_over else ("勝利" if sim.victory else "敗北")
-			print("%s #%d %s %d秒 工場%d%% 砦%d%% 最大%d体 前線 %s" % [arg, s, res, sim.time,
-				sim.base_hp[0] / Balance.FACTORY_HP * 100, sim.base_hp[1] / Balance.FORT_HP * 100, peak, " ".join(fronts)])
+			var result := "時間切れ" if not sim.is_over else ("勝利" if sim.victory else "敗北")
+			print("#%s %s %d秒 砦%d%% 最大%d体 ロボ%s 前線 %s" % [arg, result, sim.time,
+				sim.base_hp[1] / Balance.FORT_HP * 100, peak, sim.built.values(), " ".join(fronts)])
 			sim.dispose()
 	quit()

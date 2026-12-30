@@ -3,6 +3,7 @@ extends Node2D
 ## 工場と砦の見た目。assets/units/ に factory.png / fort.png があればその絵を使う。
 ## 原点は建物の足元の中央。
 
+const SIZE := 0.62  ## 建物の表示倍率
 const FACTORY_WINDOW := Color("ffd76a")
 
 var is_fort := false
@@ -43,7 +44,7 @@ func refresh(delta: float, new_damage: float) -> void:
 	_shake = maxf(_shake - delta * 5.0, 0.0)
 	var amount := _shake * 2.5 + (6.0 if collapse > 0.0 and collapse < 1.0 else 0.0)
 	position = _home + Vector2(randf_range(-amount, amount), 0.0)
-	scale.y = 1.0 - collapse * 0.85
+	scale = Vector2(SIZE, SIZE * (1.0 - collapse * 0.85))
 	modulate = Color.WHITE.lerp(Color(0.35, 0.3, 0.3), collapse)
 	# ひびは10%きざみで増えるので、変わったときだけ描き直す
 	if int(new_damage * 10.0) != int(damage_rate * 10.0):

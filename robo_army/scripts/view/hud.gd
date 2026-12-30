@@ -1,10 +1,11 @@
 class_name Hud
 extends CanvasLayer
-## 操作画面：耐久・時間・速度ボタン・生産比率・敵の数・結果画面
+## 操作画面：耐久・時間・速度ボタン・建設の道具・両軍の数・結果画面
 
 signal pause_pressed
 signal speed_pressed(value: int)
-signal ratio_changed(id: String, value: int)
+signal tool_pressed(id: String)
+signal rotate_pressed
 signal retry_pressed
 
 const SPEEDS: Array[int] = [1, 2, 4]
@@ -22,11 +23,13 @@ var _base_labels: Array[Label] = []
 var _time: Label
 var _pause: Button
 var _speed_buttons := {}
-var _cards := {}  ## ロボの種類 -> その欄の部品
-var _enemy_counts := {}
+var _tools := {}  ## 道具の種類 -> ボタン
+var _built := {}  ## ロボの種類 -> 作った数の文字
+var _counts := {}  ## ロボ・敵の種類 -> 戦場にいる数の文字
+var _turn: Button
+var _hint: Label
 var _paused_label: Label
-var _next_label: Label
-var _next_bar: ProgressBar
+var _full: Label
 var _result: Control
 var _result_title: Label
 var _result_text: Label
@@ -48,7 +51,6 @@ func _ready() -> void:
 func setup(new_sim: BattleSim) -> void:
 	sim = new_sim
 	_result.hide()
-	show_ratio()
 
 
 func refresh() -> void:
@@ -58,35 +60,35 @@ func refresh() -> void:
 		_base_labels[i].text = "%d ／ %d" % [ceili(sim.base_hp[i]), int(full[i])]
 	_time.text = _clock(sim.time)
 	for id in Balance.ROBOT_IDS:
-		_cards[id]["count"].text = "戦場に %d体" % sim.count(BattleSim.ROBOT, id)
+		_counts[id].text = "%d" % sim.count(BattleSim.ROBOT, id)
+		_built[id].text = "計%d体" % sim.built[id]
 	for id in Balance.ENEMY_IDS:
-		_enemy_counts[id].text = "%d体" % sim.count(BattleSim.ENEMY, id)
-	var line := sim.production
-	if sim.units[BattleSim.ROBOT].size() >= Balance.MAX_ROBOTS:
-		_next_label.text = "戦場が満員のため、生産は待機中（上限%d体）" % Balance.MAX_ROBOTS
-	elif line.current != "":
-		_next_label.text = "生産中：%s" % Balance.UNITS[line.current]["name"]
-	else:
-		_next_label.text = "生産中"
-	if line.current != "":
-		_next_bar.value = line.progress / float(Balance.UNITS[line.current]["build_time"]) * 100.0
-	else:
-		_next_bar.value = 0.0
+		_counts[id].text = "%d" % sim.count(BattleSim.ENEMY, id)
+	_full.visible = not sim.has_room() and not sim.is_over
 
 
-func show_speed(speed: int, paused: bool) -> void:
+func show_speed(speed: int, paused: bool, started: bool) -> void:
 	_paint(_pause, ACTIVE if paused else BUTTON)
-	_pause.text = "再開" if paused else "一時停止"
+	_pause.text = "戦闘開始" if not started else ("再開" if paused else "一時停止")
+	_paused_label.text = "一時停止中（工場は作れます）" if started else "工場を作って、準備ができたら「戦闘開始」"
 	_paused_label.visible = paused
 	for s in SPEEDS:
-		_paint(_speed_buttons[s], ACTIVE if s == speed and not paused else BUTTON)
+		_paint(_speed_buttons[s], ACTIVE if s == speed and (not paused or not started) else BUTTON)
 
 
-func show_ratio() -> void:
-	for id in Balance.ROBOT_IDS:
-		var card: Dictionary = _cards[id]
-		card["slider"].set_value_no_signal(sim.production.ratio[id])
-		card["percent"].text = "%d%%" % roundi(sim.production.share(id) * 100.0)
+func show_tool(id: String) -> void:
+	for t in _tools:
+		_paint(_tools[t], ACTIVE if t == id else BUTTON)
+		for l: Label in _tools[t].find_children("*", "Label", true, false):
+			l.add_theme_color_override("font_color", Color("2b1d00") if t == id else Color.WHITE)
+
+
+func show_dir(dir: int) -> void:
+	_turn.text = "向き：%s（R）" % ["右", "下", "左", "上"][dir]
+
+
+func show_hint(text: String) -> void:
+	_hint.text = text
 
 
 func show_result() -> void:
@@ -115,19 +117,29 @@ func _clock(seconds: float) -> String:
 # ---------- 画面の組み立て ----------
 
 func _build_top() -> void:
-	_box(_root, Rect2(0, 0, 1600, 80), PANEL)
-	_build_base_bar("自軍工場の耐久", Rect2(24, 10, 480, 60), Color("3fa9ff"), HORIZONTAL_ALIGNMENT_LEFT)
-	_build_base_bar("魔王軍の砦の耐久", Rect2(1096, 10, 480, 60), Color("ef5350"), HORIZONTAL_ALIGNMENT_RIGHT)
-	_time = _label(_root, Rect2(520, 20, 125, 40), "", 24, HORIZONTAL_ALIGNMENT_CENTER)
-	_pause = _button(_root, Rect2(650, 16, 130, 48), "一時停止")
+	_box(_root, Rect2(0, 0, 1600, 72), PANEL)
+	_build_base_bar("自軍工場の耐久", Rect2(24, 6, 480, 60), Color("3fa9ff"), HORIZONTAL_ALIGNMENT_LEFT)
+	_build_base_bar("魔王軍の砦の耐久", Rect2(1096, 6, 480, 60), Color("ef5350"), HORIZONTAL_ALIGNMENT_RIGHT)
+	_time = _label(_root, Rect2(520, 16, 125, 40), "", 24, HORIZONTAL_ALIGNMENT_CENTER)
+	_pause = _button(_root, Rect2(650, 12, 130, 48), "一時停止")
 	_pause.pressed.connect(func() -> void: pause_pressed.emit())
 	for i in SPEEDS.size():
 		var s := SPEEDS[i]
-		var b := _button(_root, Rect2(790 + i * 96, 16, 88, 48), "%d倍" % s)
+		var b := _button(_root, Rect2(790 + i * 96, 12, 88, 48), "%d倍" % s)
 		b.pressed.connect(func() -> void: speed_pressed.emit(s))
 		_speed_buttons[s] = b
-	_paused_label = _label(_root, Rect2(600, 88, 400, 44), "一時停止中（比率は変えられます）", 24, HORIZONTAL_ALIGNMENT_CENTER)
+	_paused_label = _label(_root, Rect2(500, 158, 600, 40), "", 24, HORIZONTAL_ALIGNMENT_CENTER)
 	_paused_label.add_theme_color_override("font_color", ACTIVE)
+	_full = _label(_root, Rect2(500, 395, 600, 32), "戦場が満員のため、組立機は待機中（上限%d体）" % Balance.MAX_ROBOTS, 20, HORIZONTAL_ALIGNMENT_CENTER)
+	for i in 3:
+		_build_count(Balance.ROBOT_IDS[i], Vector2(40 + i * 105, 97), 1.0)
+		_build_count(Balance.ENEMY_IDS[i], Vector2(1275 + i * 105, 97), -1.0)
+
+
+## 戦場にいる数（空の部分に並べる）
+func _build_count(id: String, at: Vector2, facing: float) -> void:
+	_icon(_root, id, at, facing, 14.0)
+	_counts[id] = _label(_root, Rect2(at + Vector2(26, -18), Vector2(50, 36)), "", 24)
 
 
 func _build_base_bar(title: String, rect: Rect2, color: Color, align: HorizontalAlignment) -> void:
@@ -141,55 +153,64 @@ func _build_base_bar(title: String, rect: Rect2, color: Color, align: Horizontal
 
 
 func _build_bottom() -> void:
-	_box(_root, Rect2(0, 645, 1600, 255), PANEL)
-	_label(_root, Rect2(24, 652, 300, 32), "ロボの生産比率", 24)
-	_next_label = _label(_root, Rect2(420, 652, 520, 32), "", 20, HORIZONTAL_ALIGNMENT_RIGHT)
-	_next_bar = _bar(_root, Rect2(955, 660, 209, 18), Color("8bd450"))
+	var panel := _box(_root, Rect2(1140, 442, 448, 440), PANEL)
+	_build_tool(panel, Building.CONVEYOR, "コンベア", Rect2(10, 10, 209, 50))
+	_build_tool(panel, Building.MINER, "採掘機", Rect2(229, 10, 209, 50))
+	_build_tool(panel, Building.PROCESSOR, "加工機", Rect2(10, 66, 209, 50))
+	_build_tool(panel, FactoryView.ERASE, "消す", Rect2(229, 66, 209, 50))
 	for i in Balance.ROBOT_IDS.size():
-		_build_card(Balance.ROBOT_IDS[i], Rect2(24 + i * 385, 692, 370, 192))
-	_build_enemy_panel(Rect2(1190, 655, 386, 229))
+		_build_assembler(panel, Balance.ROBOT_IDS[i], Rect2(10, 128 + i * 60, 428, 54))
+	_turn = _button(panel, Rect2(10, 314, 140, 44), "")
+	_turn.add_theme_font_size_override("font_size", 18)
+	_turn.pressed.connect(func() -> void: rotate_pressed.emit())
+	_legend(panel, Vector2(176, 336), FactoryView.WAIT, "材料待ち")
+	_legend(panel, Vector2(316, 336), FactoryView.JAM, "詰まり")
+	_hint = _label(panel, Rect2(14, 364, 420, 70), "", 18)
+	_hint.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	_hint.size = Vector2(420, 70)
+	_hint.add_theme_color_override("font_color", DIM)
 
 
-func _build_card(id: String, rect: Rect2) -> void:
-	var d: Dictionary = Balance.UNITS[id]
-	var card := _box(_root, rect, CARD)
-	_icon(card, id, Vector2(38, 38), 1.0)
-	_label(card, Rect2(76, 8, 170, 34), d["name"], 26)
-	var count := _label(card, Rect2(216, 12, 140, 28), "", 18, HORIZONTAL_ALIGNMENT_RIGHT)
-	count.add_theme_color_override("font_color", DIM)
-	var note := _label(card, Rect2(76, 42, 290, 28), d["note"], 16)
-	note.add_theme_color_override("font_color", DIM)
-	var percent := _label(card, Rect2(0, 72, rect.size.x, 50), "", 36, HORIZONTAL_ALIGNMENT_CENTER)
-	percent.add_theme_color_override("font_color", UnitArt.COLORS[id].lightened(0.35))
-	var slider := HSlider.new()
-	slider.min_value = 0
-	slider.max_value = Balance.RATIO_MAX
-	slider.step = 1
-	slider.tick_count = Balance.RATIO_MAX + 1
-	slider.ticks_on_borders = true
-	slider.focus_mode = Control.FOCUS_NONE
-	slider.position = Vector2(72, 132)
-	slider.size = Vector2(rect.size.x - 144, 44)
-	card.add_child(slider)
-	slider.value_changed.connect(func(v: float) -> void: ratio_changed.emit(id, int(v)))
-	var minus := _button(card, Rect2(12, 130, 50, 48), "－")
-	minus.pressed.connect(func() -> void: slider.value -= 1)
-	var plus := _button(card, Rect2(rect.size.x - 62, 130, 50, 48), "＋")
-	plus.pressed.connect(func() -> void: slider.value += 1)
-	_cards[id] = {"slider": slider, "percent": percent, "count": count, "minus": minus, "plus": plus}
+func _build_tool(parent: Node, id: String, title: String, rect: Rect2) -> Button:
+	var b := _button(parent, rect, "")
+	b.pressed.connect(func() -> void: tool_pressed.emit(id))
+	_tools[id] = b
+	if id == FactoryView.ERASE:
+		_label(b, Rect2(0, 0, rect.size.x, rect.size.y), title, 22, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		_tool_icon(b, Rect2(8, 7, 36, 36)).building = id
+		_label(b, Rect2(54, 0, 150, rect.size.y), title, 22)
+	return b
 
 
-func _build_enemy_panel(rect: Rect2) -> void:
-	var panel := _box(_root, rect, Color("35202e"))
-	_label(panel, Rect2(16, 6, 350, 32), "戦場にいる魔王軍", 22)
-	for i in Balance.ENEMY_IDS.size():
-		var id := Balance.ENEMY_IDS[i]
-		var y := 44.0 + i * 60.0
-		_icon(panel, id, Vector2(40, y + 28), 1.0)
-		_label(panel, Rect2(80, y, 180, 32), Balance.UNITS[id]["name"], 22)
-		var note := _label(panel, Rect2(80, y + 28, 290, 26), Balance.UNITS[id]["note"], 16)
-		note.add_theme_color_override("font_color", DIM)
-		_enemy_counts[id] = _label(panel, Rect2(250, y, 120, 32), "", 22, HORIZONTAL_ALIGNMENT_RIGHT)
+## 組立機のボタン。ロボの絵、名前、必要な材料、作った数を並べる。
+func _build_assembler(parent: Node, id: String, rect: Rect2) -> void:
+	var b := _button(parent, rect, "")
+	b.pressed.connect(func() -> void: tool_pressed.emit(id))
+	_tools[id] = b
+	_icon(b, id, Vector2(26, 28), 1.0, 14.0)
+	_label(b, Rect2(54, 0, 120, rect.size.y), Balance.UNITS[id]["name"], 22)
+	var x := 176.0
+	var needs: Dictionary = Balance.RECIPES[id]["needs"]
+	for item in needs:
+		_tool_icon(b, Rect2(x, 15, 24, 24)).item = item
+		_label(b, Rect2(x + 26, 0, 54, rect.size.y), "×%d" % needs[item], 20)
+		x += 72.0
+	_built[id] = _label(b, Rect2(328, 0, 92, rect.size.y), "", 18, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+func _tool_icon(parent: Node, rect: Rect2) -> ToolIcon:
+	var icon := ToolIcon.new()
+	icon.position = rect.position
+	icon.size = rect.size
+	parent.add_child(icon)
+	return icon
+
+
+func _legend(parent: Node, at: Vector2, color: Color, text: String) -> void:
+	var dot := _box(parent, Rect2(at - Vector2(9, 9), Vector2(18, 18)), color)
+	dot.add_theme_stylebox_override("panel", _style(color, 9))
+	_label(parent, Rect2(at + Vector2(16, -18), Vector2(120, 36)), text, 18)
 
 
 func _build_result() -> void:
@@ -200,7 +221,7 @@ func _build_result() -> void:
 	var panel := _box(_result, Rect2(400, 180, 800, 500), CARD)
 	_result_title = _label(panel, Rect2(0, 30, 800, 70), "", 48, HORIZONTAL_ALIGNMENT_CENTER)
 	_result_text = _label(panel, Rect2(0, 115, 800, 270), "", 24, HORIZONTAL_ALIGNMENT_CENTER)
-	var retry := _button(panel, Rect2(250, 405, 300, 70), "もう一度戦う")
+	var retry := _button(panel, Rect2(220, 405, 360, 70), "工場へ戻って再挑戦")
 	retry.add_theme_font_size_override("font_size", 30)
 	_paint(retry, ACTIVE)
 	retry.pressed.connect(func() -> void: retry_pressed.emit())
@@ -209,10 +230,10 @@ func _build_result() -> void:
 
 # ---------- 部品 ----------
 
-func _style(color: Color) -> StyleBoxFlat:
+func _style(color: Color, corner := 8) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color
-	s.set_corner_radius_all(8)
+	s.set_corner_radius_all(corner)
 	return s
 
 
@@ -270,7 +291,7 @@ func _paint(b: Button, color: Color) -> void:
 		b.add_theme_color_override(state, text)
 
 
-func _icon(parent: Node, id: String, at: Vector2, facing: float) -> void:
-	var art := UnitArt.create(id, 18.0, facing)
+func _icon(parent: Node, id: String, at: Vector2, facing: float, radius: float) -> void:
+	var art := UnitArt.create(id, radius, facing)
 	art.position = at
 	parent.add_child(art)

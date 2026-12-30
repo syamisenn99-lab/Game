@@ -5,7 +5,11 @@
 
 同じリポジトリにある「安楽椅子冒険者」とは別のゲームで、このフォルダだけで完結しています。
 
-## 起動のしかた
+## 遊びかた（かんたん）
+
+ブラウザ版: https://claude.ai/artifact/GoZtnt83vfJVgp9Qk5MyiG （持ち主だけが開けます）
+
+## Godotで起動するとき
 
 1. Godot 4.6.3 を起動する
 2. 最初の画面で「インポート」を押し、この `robo_army` フォルダの `project.godot` を選ぶ
@@ -23,6 +27,12 @@ godot --headless --path . --import                                      # 初回
 godot --headless --path . --script tests/run_tests.gd                   # 動作確認
 godot --headless --path . --script tests/auto_battle.gd -- 5,5,5 10,0,0 # 難易度の確認（歩兵,盾,砲撃）
 godot --path . --disable-vsync --script tests/perf.gd -- 4              # 重さの確認
+```
+
+ブラウザ版の書き出し（できたフォルダの中身を、上のページに同じファイル名で上書きする）:
+
+```sh
+tools/build_web.sh <godot> <web_nothreads_release.zip> <出力先>
 ```
 
 | 場所 | 内容 |
